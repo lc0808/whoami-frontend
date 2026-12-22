@@ -1,3 +1,7 @@
-export type { Player } from './Player';
-export type { GameState, GameMode, PresetCategory, Assignment, Room } from './Room';
-export type { PlayerView, ClientToServerEvents, ServerToClientEvents } from './Events';
+export type {
+  GameMode,
+  GameState,
+  PresetCategory,
+  PlayerView as Player,
+  RoomView,
+} from "../protocol/contract";

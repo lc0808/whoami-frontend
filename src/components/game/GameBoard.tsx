@@ -1,17 +1,22 @@
-import type { PlayerView } from "../../types";
+import type { Player } from "../../types";
 import { PlayerCard } from "./PlayerCard";
 import { Card } from "../ui/Card";
 import { Users } from "lucide-react";
 
 interface GameBoardProps {
-  playerView: PlayerView;
+  players: Player[];
+  currentRound: number;
   currentPlayerId?: string | null;
 }
 
-export function GameBoard({ playerView, currentPlayerId }: GameBoardProps) {
+export function GameBoard({
+  players,
+  currentRound,
+  currentPlayerId,
+}: GameBoardProps) {
   const otherPlayers = currentPlayerId
-    ? playerView.players.filter((p) => p.id !== currentPlayerId)
-    : playerView.players;
+    ? players.filter((p) => p.id !== currentPlayerId)
+    : players;
 
   return (
     <div className="space-y-6">
@@ -22,7 +27,7 @@ export function GameBoard({ playerView, currentPlayerId }: GameBoardProps) {
             Outros Jogadores
           </h3>
           <span className="ml-auto text-sm text-gray-400">
-            Round {playerView.currentRound}
+            Round {currentRound}
           </span>
         </div>
         <p className="text-sm md:text-base text-gray-400 mb-6">
@@ -33,10 +38,7 @@ export function GameBoard({ playerView, currentPlayerId }: GameBoardProps) {
           {otherPlayers.map((player) => (
             <PlayerCard
               key={player.id}
-              player={{
-                ...player,
-                assignment: player.assignedItem,
-              }}
+              player={{ ...player, assignment: player.assignedItem }}
               showAssignment={true}
             />
           ))}

@@ -5,34 +5,21 @@ import { JoinRoom } from "../pages/JoinRoom";
 import { Lobby } from "../pages/Lobby";
 import { Game } from "../pages/Game";
 import { NotFound } from "../pages/NotFound";
-import { RoomGuard } from "../components/layout/RoomGuard";
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route
         path="/"
-        element={
-          <RoomGuard>
-            <Home />
-          </RoomGuard>
-        }
+        element={<Home />}
       />
       <Route
         path="/create"
-        element={
-          <RoomGuard>
-            <CreateRoom />
-          </RoomGuard>
-        }
+        element={<CreateRoom />}
       />
       <Route
         path="/join"
-        element={
-          <RoomGuard>
-            <JoinRoom />
-          </RoomGuard>
-        }
+        element={<JoinRoom />}
       />
 
       <Route path="/lobby/:roomId" element={<Lobby />} />

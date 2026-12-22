@@ -1,10 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useRoom } from "../hooks/useRoom";
-import { usePlayerContext } from "../contexts/PlayerContext";
-import { useSocket } from "../hooks/useSocket";
 import { useToast } from "../hooks/useToast";
-import { gameSession } from "../utils/sessionStorage";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { Card } from "../components/ui/Card";
@@ -13,69 +9,25 @@ import { Header } from "../components/layout/Header";
 import { BackgroundLayout } from "../components/layout/BackgroundLayout";
 import { isValidPlayerName, isValidRoomId } from "../utils/validators";
 import { LogIn, Lock, User, Info } from "lucide-react";
-import { logger } from "../utils/logger";
-
-const errorMessageMap: Record<string, string> = {
-  "Room not found": "Sala não encontrada",
-  "Game already started": "O jogo já foi iniciado nesta sala",
-  "Invalid room code format": "Código da sala inválido",
-  "Invalid player name": "Nome do jogador inválido",
-  "Player not found in room": "Jogador não encontrado na sala",
-  "Failed to join room": "Erro ao entrar na sala",
-};
+import { actions } from "../realtime";
+import { errorMessage } from "../realtime/errors";
 
 export function JoinRoom() {
   const [playerName, setPlayerName] = useState("");
   const [roomId, setRoomId] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [searchParams] = useSearchParams();
-  const { joinRoom, room } = useRoom();
-  const { setPlayerData } = usePlayerContext();
-  const { socket } = useSocket();
   const navigate = useNavigate();
   const toast = useToast();
 
   useEffect(() => {
-    const codeFromUrl = searchParams.get("code");
+    const codeFromUrl = searchParams.get("code")?.toUpperCase();
     if (codeFromUrl && isValidRoomId(codeFromUrl)) {
-      setRoomId(codeFromUrl.toUpperCase());
+      setRoomId(codeFromUrl);
     }
   }, [searchParams]);
 
-  useEffect(() => {
-    if (room && room.players.length > 0) {
-      const player = room.players.find((p) => p.name === playerName);
-      if (player) {
-        setPlayerData(player.id, player.name);
-        gameSession.save({
-          roomId: room.id,
-          playerId: player.id,
-          playerName: player.name,
-        });
-        toast.success("Entrou na sala com sucesso!");
-        navigate(`/lobby/${room.id}`);
-        setIsLoading(false);
-      }
-    }
-  }, [room, playerName, setPlayerData, navigate, toast]);
-
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleError = (message: string) => {
-      logger.error("❌ Socket error:", message);
-      const translatedError = errorMessageMap[message] || message;
-      toast.error(translatedError);
-      setIsLoading(false);
-    };
-
-    socket.on("error", handleError);
-    return () => {
-      socket.off("error", handleError);
-    };
-  }, [socket, toast]);
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!isValidPlayerName(playerName)) {
@@ -83,13 +35,21 @@ export function JoinRoom() {
       return;
     }
 
-    if (!isValidRoomId(roomId)) {
+    if (!isValidRoomId(roomId.toUpperCase())) {
       toast.error("Código da sala deve ter 6 caracteres alfanuméricos");
       return;
     }
 
     setIsLoading(true);
-    joinRoom(roomId.toUpperCase(), playerName);
+    const ack = await actions.joinRoom(roomId.toUpperCase(), playerName.trim());
+    setIsLoading(false);
+
+    if (!ack.ok) {
+      toast.error(errorMessage(ack.code));
+      return;
+    }
+    toast.success("Entrou na sala com sucesso!");
+    navigate(`/lobby/${ack.data.roomId}`);
   };
 
   return (
