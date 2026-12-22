@@ -1,10 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useRoom } from "../hooks/useRoom";
-import { usePlayerContext } from "../contexts/PlayerContext";
-import { useSocket } from "../hooks/useSocket";
 import { useToast } from "../hooks/useToast";
-import { gameSession } from "../utils/sessionStorage";
 import type { GameMode, PresetCategory } from "../types";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
@@ -15,14 +11,8 @@ import { Header } from "../components/layout/Header";
 import { BackgroundLayout } from "../components/layout/BackgroundLayout";
 import { isValidPlayerName } from "../utils/validators";
 import { Gamepad2, User, Settings, Lightbulb } from "lucide-react";
-import { logger } from "../utils/logger";
-
-const errorMessageMap: Record<string, string> = {
-  "Invalid player name": "Nome do jogador inválido",
-  "Failed to create room": "Erro ao criar sala",
-  "Conectando ao servidor... aguarde um momento":
-    "Conectando ao servidor... aguarde um momento",
-};
+import { actions, useGameStore } from "../realtime";
+import { errorMessage } from "../realtime/errors";
 
 export function CreateRoom() {
   const [playerName, setPlayerName] = useState("");
@@ -30,42 +20,11 @@ export function CreateRoom() {
   const [presetCategory, setPresetCategory] =
     useState<PresetCategory>("animals");
   const [isLoading, setIsLoading] = useState(false);
-  const { createRoom, room } = useRoom();
-  const { setPlayerData } = usePlayerContext();
-  const { socket, isConnected } = useSocket();
+  const isConnected = useGameStore((s) => s.status === "connected");
   const navigate = useNavigate();
   const toast = useToast();
 
-  useEffect(() => {
-    if (room && room.players.length > 0) {
-      const player = room.players[0];
-      setPlayerData(player.id, player.name);
-      gameSession.save({
-        roomId: room.id,
-        playerId: player.id,
-        playerName: player.name,
-      });
-      toast.success("Sala criada com sucesso!");
-      navigate(`/lobby/${room.id}`);
-      setIsLoading(false);
-    }
-  }, [room, setPlayerData, navigate, toast]);
-
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleError = (message: string) => {
-      const translatedError = errorMessageMap[message] || message;
-      toast.error(translatedError);
-      setIsLoading(false);
-    };
-    socket.on("error", handleError);
-    return () => {
-      socket.off("error", handleError);
-    };
-  }, [socket, toast]);
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!isValidPlayerName(playerName)) {
@@ -73,24 +32,20 @@ export function CreateRoom() {
       return;
     }
 
-    if (!socket || !isConnected) {
-      toast.warning("Conectando ao servidor... aguarde um momento");
-      logger.warn(
-        "Socket is not connected. Socket:",
-        socket,
-        "isConnected:",
-        isConnected
-      );
-      return;
-    }
-
-    logger.info("Criando sala com:", { playerName, gameMode, presetCategory });
     setIsLoading(true);
-    createRoom(
-      playerName,
+    const ack = await actions.createRoom(
+      playerName.trim(),
       gameMode,
       gameMode === "preset" ? presetCategory : undefined
     );
+    setIsLoading(false);
+
+    if (!ack.ok) {
+      toast.error(errorMessage(ack.code));
+      return;
+    }
+    toast.success("Sala criada com sucesso!");
+    navigate(`/lobby/${ack.data.roomId}`);
   };
 
   return (

@@ -1,77 +1,53 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { useRoom } from "../hooks/useRoom";
-import { usePlayerContext } from "../contexts/PlayerContext";
-import { useRoomProtection } from "../hooks/useRoomProtection";
-import { useRoomAccessGuard } from "../hooks/useRoomAccessGuard";
-import { useRoomSync } from "../hooks/useRoomSync";
+import { useState } from "react";
 import { Button } from "../components/ui/Button";
 import { RoomCode } from "../components/game/RoomCode";
 import { Card } from "../components/ui/Card";
 import { Container } from "../components/layout/Container";
 import { Header } from "../components/layout/Header";
 import { BackgroundLayout } from "../components/layout/BackgroundLayout";
-import { MIN_PLAYERS } from "../utils/constants";
-import { Users, User, Play, AlertCircle, Crown, LogOut } from "lucide-react";
+import { MIN_PLAYERS, MAX_PLAYERS } from "../utils/constants";
+import { Users, User, Play, AlertCircle, Crown, LogOut, X } from "lucide-react";
+import { useCurrentRoom } from "../hooks/useCurrentRoom";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { useToast } from "../hooks/useToast";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { actions } from "../realtime";
+import { errorMessage } from "../realtime/errors";
 
 export function Lobby() {
-  const { roomId } = useParams<{ roomId: string }>();
-  const { room, startGame, leaveRoom } = useRoom();
-  const { playerId } = usePlayerContext();
-  const { safeNavigate } = useRoomProtection();
-  const { hasAccess } = useRoomAccessGuard({
-    requiredGameState: "waiting",
-  });
-  const navigate = useNavigate();
+  const { room, isOwner, isOnline } = useCurrentRoom();
   const [isStarting, setIsStarting] = useState(false);
+  const dialog = useConfirmDialog();
+  const toast = useToast();
 
-  useRoomSync();
+  const playerId = room?.youId;
+  const canStartGame =
+    isOwner && isOnline && !!room && room.players.length >= MIN_PLAYERS;
 
-  const currentPlayer = room?.players.find((p) => p.id === playerId);
-  const isOwner = currentPlayer?.isOwner || false;
-  const canStartGame = isOwner && room && room.players.length >= MIN_PLAYERS;
-
-  useEffect(() => {
-    setIsStarting(false);
-  }, [room?.gameState]);
-
-  useEffect(() => {
-    if (room?.gameState === "assigning" || room?.gameState === "playing") {
-      navigate(`/game/${roomId}`);
-    }
-  }, [room?.gameState, roomId, navigate]);
-
-  const handleStartGame = () => {
-    if (!canStartGame || !roomId || isStarting) return;
-
+  const handleStartGame = async () => {
+    if (!canStartGame || isStarting) return;
     setIsStarting(true);
-    startGame(roomId);
+    const ack = await actions.start();
+    setIsStarting(false);
+    if (!ack.ok) toast.error(errorMessage(ack.code));
   };
 
   const handleLeave = () => {
-    if (roomId) {
-      leaveRoom(roomId);
-      safeNavigate("/");
-    }
+    void actions.leave();
   };
 
-  if (!hasAccess) {
-    return (
-      <BackgroundLayout speed={0.3} direction="diagonal">
-        <Header />
-        <Container>
-          <div className="flex items-center justify-center py-4 px-4 min-h-[calc(100vh-80px)]">
-            <div className="text-center">
-              <div className="animate-spin inline-block h-8 w-8 border-4 border-red-600 border-t-transparent rounded-full mb-4"></div>
-              <p className="text-gray-300">
-                Acesso inválido. Redirecionando...
-              </p>
-            </div>
-          </div>
-        </Container>
-      </BackgroundLayout>
-    );
-  }
+  const handleKick = async (id: string, name: string) => {
+    const confirmed = await dialog.open({
+      title: "Remover jogador?",
+      message: `${name} sairá da sala e perderá o lugar.`,
+      confirmText: "Remover",
+      cancelText: "Cancelar",
+      isDangerous: true,
+    });
+    if (!confirmed) return;
+    const ack = await actions.kick(id);
+    if (!ack.ok) toast.error(errorMessage(ack.code));
+  };
 
   if (!room) {
     return (
@@ -136,20 +112,31 @@ export function Lobby() {
                 <div className="flex items-center gap-2 mb-2 sm:mb-3 pb-2 sm:pb-3 border-b border-[#2d3748]">
                   <Users size={16} className="text-cyan-400 sm:w-5 sm:h-5" />
                   <span className="text-xs sm:text-sm md:text-base font-bold text-white">
-                    Jogadores ({room.players.length}/{Math.max(MIN_PLAYERS, 10)}
-                    )
+                    Jogadores ({room.players.length}/{MAX_PLAYERS})
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
                   {room.players.map((player) => (
                     <div
                       key={player.id}
-                      className={`rounded-lg p-2 sm:p-3 transition-all duration-200 transform hover:scale-105 ${
+                      className={`relative rounded-lg p-2 sm:p-3 transition-all duration-200 transform hover:scale-105 ${
+                        player.isConnected ? "" : "opacity-50"
+                      } ${
                         player.id === playerId
                           ? "bg-[#1a1e2e] border-2 border-blue-500 shadow-lg shadow-blue-500/20"
                           : "bg-[#1a1e2e] border border-[#2d3748] hover:border-[#3d4758]"
                       }`}
                     >
+                      {isOwner && player.id !== playerId && (
+                        <button
+                          type="button"
+                          onClick={() => handleKick(player.id, player.name)}
+                          aria-label={`Remover ${player.name}`}
+                          className="absolute top-1 right-1 p-1 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
                       <div className="flex flex-col items-center text-center gap-1 sm:gap-2">
                         <div
                           className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border-2 ${
@@ -185,6 +172,9 @@ export function Lobby() {
                             />
                           )}
                         </div>
+                        {!player.isConnected && (
+                          <p className="text-[10px] text-gray-400">offline</p>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -273,6 +263,16 @@ export function Lobby() {
           </div>
         </div>
       </Container>
+      <ConfirmDialog
+        isOpen={dialog.isOpen}
+        title={dialog.options.title}
+        message={dialog.options.message}
+        confirmText={dialog.options.confirmText}
+        cancelText={dialog.options.cancelText}
+        isDangerous={dialog.options.isDangerous}
+        onConfirm={dialog.confirm}
+        onCancel={dialog.close}
+      />
     </BackgroundLayout>
   );
 }

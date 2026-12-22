@@ -1,8 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
-import { useRoomContext } from "../../contexts/RoomContext";
-import { useRoom } from "../../hooks/useRoom";
 import { useConfirmDialog } from "../../hooks/useConfirmDialog";
-import { gameSession } from "../../utils/sessionStorage";
+import { actions, useGameStore } from "../../realtime";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/Button";
 import Shuffle from "../ui/Shuffle";
@@ -11,8 +9,7 @@ import { Container } from "./Container";
 export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { room } = useRoomContext();
-  const { leaveRoom } = useRoom();
+  const room = useGameStore((s) => s.room);
   const { isOpen, options, open, close, confirm } = useConfirmDialog();
 
   const isHome = location.pathname === "/";
@@ -23,17 +20,15 @@ export function Header() {
         title: "⚠️  Sair da Sala?",
         message:
           "Você está em uma sala ativa.\n\n" +
-          'Use o botão "Sair" na sala para sair corretamente.\n\n' +
-          "Tem certeza que deseja sair sem confirmar na sala?",
-        confirmText: "Sair Mesmo Assim",
+          "Se sair, perde o seu lugar nela. Tem certeza?",
+        confirmText: "Sair da Sala",
         cancelText: "Voltar à Sala",
         isDangerous: true,
       });
 
       if (!confirmed) return;
 
-      leaveRoom(room.id);
-      gameSession.clear();
+      await actions.leave();
     }
 
     navigate("/");

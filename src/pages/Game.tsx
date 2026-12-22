@@ -1,12 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { useRoom } from "../hooks/useRoom";
-import { useGame } from "../hooks/useGame";
-import { usePlayerContext } from "../contexts/PlayerContext";
-import { useRoomProtection } from "../hooks/useRoomProtection";
-import { useRoomAccessGuard } from "../hooks/useRoomAccessGuard";
-import { useRoomSync } from "../hooks/useRoomSync";
-import { useCustomModePairing } from "../hooks/useCustomModePairing";
+import { useEffect, useState, useRef } from "react";
 import { GameBoard } from "../components/game/GameBoard";
 import { CharacterAssignment } from "../components/game/CharacterAssignment";
 import { Button } from "../components/ui/Button";
@@ -16,92 +8,54 @@ import { BackgroundLayout } from "../components/layout/BackgroundLayout";
 import { Card } from "../components/ui/Card";
 import { GameStartCountdown } from "../components/ui/GameStartCountdown";
 import { Play, LogOut, Check, Zap } from "lucide-react";
-import { logger } from "../utils/logger";
+import { useCurrentRoom } from "../hooks/useCurrentRoom";
+import { useToast } from "../hooks/useToast";
+import { actions } from "../realtime";
+import { errorMessage } from "../realtime/errors";
 
 export function Game() {
-  const { roomId } = useParams<{ roomId: string }>();
-  const { room, leaveRoom, startNewRound, endRound } = useRoom();
-  const { playerView, assignCharacter } = useGame();
-  const { playerId } = usePlayerContext();
-  const { safeNavigate } = useRoomProtection();
-  const { hasAccess } = useRoomAccessGuard({
-    requiredGameState: ["assigning", "playing", "finished"],
-  });
-  const navigate = useNavigate();
+  const { room, me, isOwner } = useCurrentRoom();
+  const toast = useToast();
   const [isEndingRound, setIsEndingRound] = useState(false);
   const [showCountdown, setShowCountdown] = useState(false);
   const countdownShownRef = useRef(false);
 
-  useRoomSync();
+  const playerId = room?.youId ?? null;
+  const targetPlayer =
+    room?.players.find((p) => p.id === room.yourTargetId) ?? null;
+  const hasAssigned = me?.hasAssigned ?? false;
 
-  const assignedPlayerIds = useMemo(() => {
-    if (!room?.assignments) return new Set<string>();
-    return new Set(
-      Object.values(room.assignments).map((a) => a.assignedBy || "")
-    );
-  }, [room?.assignments]);
-
-  const { targetPlayer, hasAssigned } = useCustomModePairing(
-    room?.players || [],
-    playerView?.pairings,
-    playerId,
-    assignedPlayerIds
-  );
-
-  const currentPlayer = room?.players.find((p) => p.id === playerId);
-  const isOwner = currentPlayer?.isOwner || false;
-
-  const isLoading = !room || (!playerView && room?.gameState === "waiting");
-
-  useEffect(() => {
-    if (room?.gameState === "waiting") {
-      navigate(`/lobby/${roomId}`);
-    }
-  }, [room?.gameState, roomId, navigate]);
+  const isLoading = !room || room.gameState === "waiting";
 
   useEffect(() => {
     if (room?.gameState === "playing" && !countdownShownRef.current) {
       setShowCountdown(true);
       countdownShownRef.current = true;
     }
+    if (room?.gameState === "waiting") countdownShownRef.current = false;
   }, [room?.gameState]);
 
   const handleLeave = () => {
-    if (roomId) {
-      leaveRoom(roomId);
-      safeNavigate("/");
-    }
+    void actions.leave();
   };
 
-  const handleEndRound = () => {
-    if (!roomId || isEndingRound) return;
-
+  const handleEndRound = async () => {
+    if (isEndingRound) return;
     setIsEndingRound(true);
-    endRound(roomId, (response) => {
-      setIsEndingRound(false);
-      if (response.error) {
-        logger.error("Erro ao encerrar round:", response.error);
-      }
-    });
+    const ack = await actions.endRound();
+    setIsEndingRound(false);
+    if (!ack.ok) toast.error(errorMessage(ack.code));
   };
 
-  if (!hasAccess) {
-    return (
-      <BackgroundLayout speed={0.3} direction="diagonal">
-        <Header />
-        <Container>
-          <div className="flex items-center justify-center py-4 px-4 min-h-[calc(100vh-80px)]">
-            <div className="text-center">
-              <div className="animate-spin inline-block h-8 w-8 border-4 border-red-600 border-t-transparent rounded-full mb-4"></div>
-              <p className="text-gray-300">
-                Acesso inválido. Redirecionando...
-              </p>
-            </div>
-          </div>
-        </Container>
-      </BackgroundLayout>
-    );
-  }
+  const handleNewRound = async () => {
+    const ack = await actions.newRound();
+    if (!ack.ok) toast.error(errorMessage(ack.code));
+  };
+
+  const handleAssign = async (character: string) => {
+    const ack = await actions.assign(character);
+    if (!ack.ok) toast.error(errorMessage(ack.code));
+  };
 
   if (isLoading) {
     return (
@@ -118,6 +72,49 @@ export function Game() {
       </BackgroundLayout>
     );
   }
+
+  const actionBar = (
+    <div
+      className={`mt-6 flex flex-col ${
+        !isOwner ? "md:hidden" : "sm:flex-row"
+      } gap-3 sm:gap-4 ${
+        !isOwner && isOwner ? "sm:justify-center" : ""
+      }`}
+    >
+      {isOwner && (
+        <Button
+          variant="secondary"
+          onClick={handleEndRound}
+          disabled={isEndingRound}
+          className="flex-1 text-xs md:text-sm py-2.5 md:py-3"
+        >
+          {isEndingRound ? (
+            <span className="flex items-center justify-center gap-2">
+              <div className="animate-spin inline-block h-3 w-3 border-2 border-white border-t-transparent rounded-full"></div>
+              Encerrando...
+            </span>
+          ) : (
+            <span className="flex items-center justify-center gap-2">
+              <Check size={16} />
+              Encerrar Round
+            </span>
+          )}
+        </Button>
+      )}
+      <Button
+        variant="danger"
+        onClick={handleLeave}
+        className={`${
+          isOwner ? "flex-1" : "w-full"
+        } text-xs md:text-sm py-2.5 md:py-3`}
+      >
+        <span className="flex items-center justify-center gap-2">
+          <LogOut size={16} />
+          Sair
+        </span>
+      </Button>
+    </div>
+  );
 
   return (
     <BackgroundLayout speed={0.3} direction="diagonal">
@@ -166,8 +163,7 @@ export function Game() {
                     </p>
                     <p className="text-xs text-blue-300">
                       <strong>Progresso:</strong>{" "}
-                      {Object.values(room.assignments)?.length || 0}/
-                      {room.players.length}
+                      {room.assignedCount}/{room.players.length}
                     </p>
                   </div>
                 </div>
@@ -191,11 +187,7 @@ export function Game() {
                 <div className="mb-6">
                   <CharacterAssignment
                     targetPlayer={targetPlayer}
-                    onAssign={(_, character) => {
-                      if (roomId && targetPlayer?.id) {
-                        assignCharacter(roomId, targetPlayer.id, character);
-                      }
-                    }}
+                    onAssign={(_, character) => handleAssign(character)}
                   />
                 </div>
               ) : (
@@ -208,65 +200,21 @@ export function Game() {
                   </div>
                 </Card>
               )}
+              {actionBar}
             </>
           )}
 
-          {room.gameState === "playing" &&
-            (playerView ? (
+          {room.gameState === "playing" && (
               <>
-                <GameBoard playerView={playerView} currentPlayerId={playerId} />
+                <GameBoard
+                  players={room.players}
+                  currentRound={room.currentRound}
+                  currentPlayerId={playerId}
+                />
 
-                <div
-                  className={`mt-6 flex flex-col ${
-                    !isOwner ? "md:hidden" : "sm:flex-row"
-                  } gap-3 sm:gap-4 ${
-                    !isOwner && isOwner ? "sm:justify-center" : ""
-                  }`}
-                >
-                  {isOwner && (
-                    <Button
-                      variant="secondary"
-                      onClick={handleEndRound}
-                      disabled={isEndingRound}
-                      className="flex-1 text-xs md:text-sm py-2.5 md:py-3"
-                    >
-                      {isEndingRound ? (
-                        <span className="flex items-center justify-center gap-2">
-                          <div className="animate-spin inline-block h-3 w-3 border-2 border-white border-t-transparent rounded-full"></div>
-                          Encerrando...
-                        </span>
-                      ) : (
-                        <span className="flex items-center justify-center gap-2">
-                          <Check size={16} />
-                          Encerrar Round
-                        </span>
-                      )}
-                    </Button>
-                  )}
-                  <Button
-                    variant="danger"
-                    onClick={handleLeave}
-                    className={`${
-                      isOwner ? "flex-1" : "w-full"
-                    } text-xs md:text-sm py-2.5 md:py-3`}
-                  >
-                    <span className="flex items-center justify-center gap-2">
-                      <LogOut size={16} />
-                      Sair
-                    </span>
-                  </Button>
-                </div>
+                {actionBar}
               </>
-            ) : (
-              <Card className="bg-blue-900/20 border border-blue-700/50">
-                <div className="text-center py-8">
-                  <div className="animate-spin inline-block h-8 w-8 border-4 border-blue-600 border-t-transparent rounded-full mb-4 mx-auto"></div>
-                  <p className="text-blue-200 text-sm md:text-base">
-                    Carregando estado do jogo...
-                  </p>
-                </div>
-              </Card>
-            ))}
+          )}
 
           {room.gameState === "finished" && (
             <Card className="bg-gradient-to-r from-cyan-900/25 to-blue-900/25 border border-cyan-700/50">
@@ -281,9 +229,7 @@ export function Game() {
                       próxima rodada?
                     </p>
                     <Button
-                      onClick={() => {
-                        if (roomId) startNewRound(roomId);
-                      }}
+                      onClick={handleNewRound}
                       className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold py-2.5 md:py-3 rounded-lg text-sm md:text-base"
                     >
                       <span className="flex items-center justify-center gap-2">
