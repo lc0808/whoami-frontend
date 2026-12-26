@@ -10,6 +10,8 @@ export type ConnectionStatus =
 
 export interface GameState {
   status: ConnectionStatus;
+  /** Se o socket já conectou alguma vez desde que o app abriu. */
+  everConnected: boolean;
   room: RoomView | null;
   /** Motivo do fim da última sessão, para a UI avisar e voltar à Home. */
   ended: SessionEndReason | "lost" | null;
@@ -39,6 +41,7 @@ export type Store = ReturnType<typeof createStore>;
 
 export const store = createStore({
   status: "connecting",
+  everConnected: false,
   room: null,
   ended: null,
 });

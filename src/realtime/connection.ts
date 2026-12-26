@@ -80,7 +80,7 @@ export function createConnection(deps: ConnectionDeps) {
   return {
     /** Registra os ouvintes e abre a conexão. Chamar uma vez no boot do app. */
     start() {
-      socket.on("connect", () => store.set({ status: "connected" }));
+      socket.on("connect", () => store.set({ status: "connected", everConnected: true }));
 
       socket.on("disconnect", () => {
         if (!isTerminal()) store.set({ status: "reconnecting" });

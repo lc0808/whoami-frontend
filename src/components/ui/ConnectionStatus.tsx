@@ -2,31 +2,35 @@ import { useEffect, useState } from "react";
 import { RefreshCw, WifiOff, MonitorSmartphone } from "lucide-react";
 import { Button } from "./Button";
 import { connection, sessions, useGameStore } from "../../realtime";
-
-const SHOW_AFTER_MS = 1200;
+import { connectionNotice, NOTICE_DELAY_MS, type ConnectionNotice } from "../../realtime/notice";
 
 /**
- * Faixa de status da conexão: aparece só quando há algo a dizer (reconectando,
- * aberto em outra aba, versão desatualizada), sem toasts em cascata.
+ * Faixa de status da conexão: aparece só quando há algo a dizer (servidor
+ * acordando, reconectando, aberto em outra aba, versão desatualizada), sem toasts em cascata.
  */
 export function ConnectionStatus() {
   const status = useGameStore((s) => s.status);
   const hasRoom = useGameStore((s) => s.room !== null);
-  const [visible, setVisible] = useState(false);
+  const everConnected = useGameStore((s) => s.everConnected);
+  const [shown, setShown] = useState<ConnectionNotice | null>(null);
 
-  const transient = status === "connecting" || status === "reconnecting";
+  const notice = connectionNotice({
+    status,
+    everConnected,
+    inRoom: hasRoom || sessions.get() !== null,
+    online: navigator.onLine,
+  });
 
   useEffect(() => {
-    if (!transient) {
-      setVisible(false);
+    if (!notice) {
+      setShown(null);
       return;
     }
-    const timer = setTimeout(() => setVisible(true), SHOW_AFTER_MS);
+    const timer = setTimeout(() => setShown(notice), NOTICE_DELAY_MS[notice]);
     return () => clearTimeout(timer);
-  }, [transient]);
+  }, [notice]);
 
-  if (status === "connected") return null;
-  if (transient && (!visible || (!hasRoom && !sessions.get()))) return null;
+  if (!notice || shown !== notice) return null;
 
   return (
     <div
@@ -35,7 +39,16 @@ export function ConnectionStatus() {
       aria-live="polite"
     >
       <div className="bg-slate-900/95 border border-slate-700 rounded-lg shadow-lg p-4 text-sm">
-        {transient && (
+        {notice === "waking" && (
+          <div className="flex items-center gap-3">
+            <RefreshCw className="w-5 h-5 text-cyan-400 flex-shrink-0 motion-safe:animate-spin" />
+            <p className="text-slate-100">
+              O servidor estava em repouso e está acordando. Isso leva até 1 minuto.
+            </p>
+          </div>
+        )}
+
+        {notice === "reconnecting" && (
           <div className="flex items-center gap-3">
             <WifiOff className="w-5 h-5 text-amber-400 flex-shrink-0" />
             <div>
@@ -47,7 +60,7 @@ export function ConnectionStatus() {
           </div>
         )}
 
-        {status === "replaced" && (
+        {notice === "replaced" && (
           <div className="space-y-3">
             <div className="flex items-center gap-3">
               <MonitorSmartphone className="w-5 h-5 text-cyan-400 flex-shrink-0" />
@@ -66,7 +79,7 @@ export function ConnectionStatus() {
           </div>
         )}
 
-        {status === "outdated" && (
+        {notice === "outdated" && (
           <div className="space-y-3">
             <div className="flex items-center gap-3">
               <RefreshCw className="w-5 h-5 text-cyan-400 flex-shrink-0" />

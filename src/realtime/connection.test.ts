@@ -76,7 +76,7 @@ let sessions: SessionStore;
 beforeEach(() => {
   socket = new FakeSocket();
   env = new FakeEnv();
-  store = createStore({ status: "connecting", room: null, ended: null });
+  store = createStore({ status: "connecting", everConnected: false, room: null, ended: null });
   sessions = createSessionStore(memoryStorage());
   createConnection({ socket, store, sessions, env, document: env }).start();
 });
